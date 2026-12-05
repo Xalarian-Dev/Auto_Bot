@@ -1,4 +1,4 @@
-# Contrôle automatique des pull requests (étape 1 du ticket #17).
+# Contrôle automatique des pull requests (étape 1 du ticket #17, site web : ticket #32).
 # Garde-fous : ne lance JAMAIS le bot (ni main.py --mode, ni app.py), n'utilise aucun secret
 # ni identifiant réel, n'envoie rien vers l'extérieur. Seule sortie réseau : l'installation des
 # bibliothèques publiques (lecture seule).
@@ -41,3 +41,23 @@ jobs:
           PY
       - name: Tests
         run: python -m unittest discover -s tests -t . -v
+
+  # Ticket #32 : le nouveau site (dossier web/) est vérifié à chaque PR : types puis construction.
+  # Aucun secret : sans VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY, web/src/supabase.ts utilise un
+  # client factice. Pas de « npm audit » ici (failles connues suivies dans le ticket #29).
+  site-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Installer les bibliothèques du site
+        run: npm ci
+      - name: Types et construction du site (tsc + vite build)
+        run: npm run build
