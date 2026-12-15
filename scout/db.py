@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import create_engine, distinct, func, select
 from sqlalchemy.orm import Session
@@ -15,6 +15,12 @@ from scout.models import Base, JobListing, JobListingORM, JobStatus
 
 
 _ENGINE = None
+
+
+def _utc_now() -> datetime:
+    """Current time in UTC, without timezone info, like the dates SQLite stores
+    (`date_found` is filled by SQLite's CURRENT_TIMESTAMP, which is UTC)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def get_engine(db_path: str = "data/scout.db"):
@@ -69,8 +75,9 @@ def upsert_listing(listing: JobListing, db_path: str = "data/scout.db",
 
 
 def expire_old_listings(days: int = 21, db_path: str = "data/scout.db") -> int:
-    """Set status=IGNORED on NEW listings older than `days` days. Returns count updated."""
-    cutoff = datetime.now() - timedelta(days=days)
+    """Set status=IGNORED on NEW listings older than `days` days. Returns count updated.
+    A listing restored by hand counts from its restoration date (see update_status)."""
+    cutoff = _utc_now() - timedelta(days=days)
     engine = get_engine(db_path)
     with Session(engine) as session:
         rows = session.scalars(
@@ -92,6 +99,10 @@ def update_status(fingerprint: str, status: str, db_path: str = "data/scout.db")
         )
         if orm:
             orm.status = status
+            if status == JobStatus.NEW:
+                # Restored to active by hand: restart the 21-day clock, otherwise
+                # expire_old_listings would ignore it again at the next run (ticket #36).
+                orm.date_found = _utc_now()
             session.commit()
 
 
